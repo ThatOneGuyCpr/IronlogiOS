@@ -84,6 +84,7 @@ final class ShotTests: XCTestCase {
         shot("checkin", ok, height: 1300) { TodayView() }
         shot("history", ok, height: 1500) { NavigationStack { ExerciseHistoryView(exercise: Library.byID["legpress"]!) } }
         shot("history-rough", ok, height: 1100) { NavigationStack { ExerciseHistoryView(exercise: Library.byID["db_lat_raise"]!) } }
+        let few = lifts("swiss", tired: true); few.snoozeLightWeek(); shot("stalls-few", few, height: 1500) { ProgressTab() }
         shot("list", ok, height: 700) { NavigationStack { ExerciseHistoryList() } }
         shot("detail", ok, height: 1000) { NavigationStack { HistoryDetail(entry: ok.data.history[0]) } }
         let bad = lifts("swiss", tired: true)
