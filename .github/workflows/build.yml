@@ -1,39 +1,17 @@
-name: Build IPA
-
+name: UI check
 on:
   push:
-    branches: [main]
-  workflow_dispatch:
-
+    branches: [ui-check]
 permissions:
   contents: write
-
 jobs:
-  build:
+  shots:
     runs-on: macos-26
-    timeout-minutes: 40
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-
-      - name: Show toolchain
-        run: |
-          xcodebuild -version
-          xcodebuild -showsdks | grep -Ei "ios|watch" || true
-
-      - name: Read version
-        id: ver
-        run: |
-          V=$(grep -m1 'MARKETING_VERSION' project.yml | sed -E 's/.*"([^"]+)".*/\1/')
-          echo "version=$V" >> "$GITHUB_OUTPUT"
-          echo "::notice title=Version::$V"
-
-      - name: Install XcodeGen
-        run: brew install xcodegen
-
-      - name: Generate Xcode project
-        run: xcodegen generate
-
-      - name: Test
+      - run: brew install xcodegen && xcodegen generate
+      - name: Shots
         run: |
           set -o pipefail
           SIM=$(xcrun simctl list devices available -j | python3 -c "
@@ -43,72 +21,11 @@ jobs:
           print(next(p['udid'] for _, k in sorted(ios, reverse=True) for p in d[k] if p['name'].startswith('iPhone')))
           ")
           xcodebuild test -project Ironlog.xcodeproj -scheme IronlogTests \
-            -destination "platform=iOS Simulator,id=$SIM" \
-            -derivedDataPath dd CODE_SIGNING_ALLOWED=NO \
-            2>&1 | tee tests.log | grep -E "error:|Test Suite 'All tests'|Executed .* tests|TEST (SUCCEEDED|FAILED)"
-          echo "::notice title=Tests::$(grep -E 'Executed [0-9]+ tests' tests.log | tail -1 | xargs)"
-
-      - name: Build iPhone app and widget
+            -destination "platform=iOS Simulator,id=$SIM" -derivedDataPath dd CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee tests.log | grep -E "error:|Executed|TEST (SUCCEEDED|FAILED)"
+      - name: Commit shots
         run: |
-          set -o pipefail
-          xcodebuild -project Ironlog.xcodeproj -target Ironlog \
-            -configuration Release -sdk iphoneos \
-            SYMROOT="$PWD/build" \
-            MARKETING_VERSION="${{ steps.ver.outputs.version }}" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            build 2>&1 | tee ios.log | grep -E "error:|warning: .*\.swift|BUILD (SUCCEEDED|FAILED)" || true
-          test -d build/Release-iphoneos/Ironlog.app
-
-      - name: Package IPA
-        run: |
-          set -e
-          mkdir -p out stage/Payload
-          cp -R build/Release-iphoneos/Ironlog.app stage/Payload/
-          codesign -f -s - --entitlements Widget/IronlogWidget.entitlements stage/Payload/Ironlog.app/PlugIns/IronlogWidget.appex
-          codesign -f -s - --entitlements App/Ironlog.entitlements stage/Payload/Ironlog.app
-          (cd stage && zip -qry ../out/Ironlog.ipa Payload)
-          ls -la out
-
-      - name: Report build contents
-        if: always()
-        run: |
-          echo "::notice title=Toolchain::$(xcodebuild -version | tr '\n' ' ')"
-          for f in tests.log ios.log watch.log; do
-            [ -f "$f" ] || continue
-            grep -E "error:" "$f" | sort -u | head -25 | while IFS= read -r line; do echo "::error title=$f::$line"; done
-          done
-          if [ -d stage/Payload ]; then
-            echo "::notice title=Bundles::$(cd stage/Payload && find . -maxdepth 4 \( -name '*.app' -o -name '*.appex' \) | tr '\n' ' ')"
-            echo "::notice title=Sizes::$(ls -la out | awk 'NR>1{print $5, $9}' | tr '\n' ' ')"
-            ALT=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIcons:CFBundleAlternateIcons" stage/Payload/Ironlog.app/Info.plist 2>/dev/null | grep -o 'AppIcon-[a-z]*' | sort -u | tr '\n' ' ')
-            echo "::notice title=Alternate icons::${ALT:-none}"
-            echo "::notice title=App entitlements::$(codesign -d --entitlements - --xml stage/Payload/Ironlog.app 2>/dev/null | tr -d '\n\t' | head -c 600)"
-          fi
-
-      - name: Publish release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.ver.outputs.version }}
-        run: |
-          TAG="v$VERSION"
-          if gh release view "$TAG" >/dev/null 2>&1; then TAG="v$VERSION-build.$GITHUB_RUN_NUMBER"; fi
-          NOTES=$(awk -v v="$VERSION" 'index($0, "## " v) == 1 {f=1; next} /^## / && f {exit} f' CHANGELOG.md)
-          printf '%s\n\nInstall Ironlog.ipa with SideStore.\n' "$NOTES" > notes.md
-          gh release create "$TAG" out/Ironlog.ipa \
-            --title "Ironlog $VERSION" \
-            --notes-file notes.md \
-            --latest
-
-      - name: Upload IPAs
-        uses: actions/upload-artifact@v4
-        with:
-          name: Ironlog-IPA
-          path: out/*.ipa
-
-      - name: Upload build logs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-logs
-          path: "*.log"
-          if-no-files-found: ignore
+          mkdir -p shots && cp /tmp/shots/*.png shots/
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git add -f shots && git commit -qm "Shots" && git push -q origin HEAD:ui-check
