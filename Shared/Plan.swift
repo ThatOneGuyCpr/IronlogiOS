@@ -181,7 +181,7 @@ enum Intensity: String, Codable, CaseIterable, Identifiable {
 
     var blurb: String {
         switch self {
-        case .normal: return "6 exercises with a little less rest. Every muscle still gets direct work across the week."
+        case .normal: return "6 exercises with a little less rest."
         case .high: return "7 exercises, each one as written."
         case .max: return "8 exercises, an extra set on each day's first three lifts, and longer rest."
         }

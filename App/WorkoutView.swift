@@ -405,7 +405,7 @@ struct FocusCard: View {
                     ClipBox(exercise: ex)
                 }
 
-                let p = store.prescription(ex.id)
+                let p = store.prescription(ex.id, slot: item.slot)
                 HStack(spacing: 8) {
                     Text("Target " + p.short(for: ex))
                         .font(Theme.font(size: 13, weight: .semibold))

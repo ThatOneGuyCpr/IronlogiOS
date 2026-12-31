@@ -4,6 +4,16 @@ Versions follow `MAJOR.MINOR.PATCH`. Everything before 1.0.0 is pre-launch.
 Bump MINOR for new features, PATCH for fixes, in `project.yml` (`MARKETING_VERSION`).
 Releases show only the version number.
 
+## 0.12.0
+- Body weight on Progress: log a weigh-in and see a smoothed trend line over the daily numbers, plus pounds per week once there's enough to go on. Past weigh-ins can be added, edited and deleted.
+- Walks and steps on Progress: a shortcut sends step samples from Health when you open Ironlog. Walks of 10 minutes or more are picked out automatically, and steps your iPhone and Watch both counted only count once. Setup is in Settings, under Apple Health.
+- Backups include weigh-ins, steps and walks.
+- Fixed: on Max, some accessories got the extra set and longer rest meant for the first three lifts.
+- Fixed: switching from Normal to Max hid a move-up you'd already earned.
+- Program previews name any muscle that gets no direct work at the intensity you picked. This happens on two-day plans at Normal.
+- Swiss: black outline on the workout switcher, and the week count reads 0/3.
+- Every build now has to pass a set of automated tests before it's released.
+
 ## 0.11.0
 - Rest timer: take 15 seconds off as well as adding 15, on both the bar and the big ring. Taking it past zero ends the rest.
 - App icon picker: every icon in one grid with its name under it. Locked icons show what unlocks them.

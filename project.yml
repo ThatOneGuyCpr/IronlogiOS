@@ -10,7 +10,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.11.0"
+    MARKETING_VERSION: "0.12.0"
     CURRENT_PROJECT_VERSION: "1"
     CODE_SIGN_STYLE: Manual
     DEVELOPMENT_TEAM: ""
@@ -85,6 +85,19 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.ironlog.app.widget
         TARGETED_DEVICE_FAMILY: "1"
 
+  # Runs inside the app on a simulator. CI won't release a build that fails these.
+  IronlogTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - Tests
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ironlog.app.tests
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - target: Ironlog
+
   # Not built by CI: a free SideStore account can't sign a Watch app.
   # Kept for a future paid developer account.
   IronlogWatch:
@@ -112,3 +125,13 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ironlog.app.watchkitapp
         TARGETED_DEVICE_FAMILY: "4"
+
+schemes:
+  IronlogTests:
+    build:
+      targets:
+        Ironlog: all
+        IronlogTests: [test]
+    test:
+      config: Debug
+      targets: [IronlogTests]

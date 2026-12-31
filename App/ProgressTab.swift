@@ -22,6 +22,8 @@ struct ProgressTab: View {
                         StallCard(prompt: prompt)
                     }
                     trendCard
+                    WeightCard()
+                    WalksCard()
                     recentCard
                 }
                 .padding(.horizontal, 20)

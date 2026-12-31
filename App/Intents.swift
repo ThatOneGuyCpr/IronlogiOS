@@ -17,6 +17,37 @@ struct ExportBackupIntent: AppIntent {
     }
 }
 
+/// Shortcuts action that receives step samples from Health and finds the walks in them.
+struct SendStepsIntent: AppIntent {
+    static var title: LocalizedStringResource = "Send Steps to Ironlog"
+    static var description = IntentDescription(
+        "Saves your steps and walks in Ironlog. Give it a Text action listing Start Date, End Date, Value and Source from Find Health Samples, with a line holding # between each."
+    )
+    static var openAppWhenRun: Bool = false
+
+    @Parameter(title: "Step samples", inputOptions: String.IntentInputOptions(multiline: true))
+    var samples: String
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Send \(\.$samples) to Ironlog")
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ReturnsValue<String> {
+        do {
+            return .result(value: try Store.receiveSteps(samples))
+        } catch let problem as StepImport.Problem {
+            throw StepsError(problem: problem)
+        }
+    }
+}
+
+struct StepsError: Error, CustomLocalizedStringResourceConvertible {
+    let problem: StepImport.Problem
+
+    var localizedStringResource: LocalizedStringResource { "\(problem.text)" }
+}
+
 enum BackupError: Error, CustomLocalizedStringResourceConvertible {
     case unreadable
 

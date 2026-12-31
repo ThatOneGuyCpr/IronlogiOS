@@ -126,7 +126,7 @@ struct SwapSheet: View {
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text(ex.name)
                                                 .foregroundStyle(ok ? Theme.ink : Theme.sub)
-                                            Text(store.prescription(id).summary(for: ex))
+                                            Text(store.prescription(id, slot: item.slot).summary(for: ex))
                                                 .font(Theme.style(.caption))
                                                 .foregroundStyle(Theme.sub)
                                         }

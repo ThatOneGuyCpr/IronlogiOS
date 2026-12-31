@@ -9,6 +9,7 @@ struct SettingsView: View {
     @State private var exportURL: URL?
     @State private var confirmErase = false
     @State private var showPlans = false
+    @State private var showWalks = false
 
     var body: some View {
         NavigationStack {
@@ -110,6 +111,15 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Button {
+                        showWalks = true
+                    } label: {
+                        LabeledContent("Walks and steps") {
+                            Text(store.data.activitySynced.map { "Updated " + $0.formatted(.dateTime.month(.abbreviated).day()) } ?? "Set up")
+                                .foregroundStyle(Theme.sub)
+                        }
+                    }
+                    .foregroundStyle(Theme.ink)
                     Toggle("Save workouts to Health", isOn: $store.data.healthViaShortcut)
                     if store.data.healthViaShortcut {
                         TextField("Shortcut name", text: $store.data.shortcutName)
@@ -131,7 +141,7 @@ struct SettingsView: View {
                 } header: {
                     FormHeader("Apple Health")
                 } footer: {
-                    FormFooter("SideStore can't grant direct Health access, so Ironlog hands each workout to a shortcut that logs it.")
+                    FormFooter("SideStore can't grant direct Health access, so shortcuts carry steps in and workouts out.")
                 }
 
                 Section {
@@ -183,6 +193,7 @@ struct SettingsView: View {
                 Text(message ?? "")
             }
             .sheet(isPresented: $showPlans) { ProgramsView() }
+            .sheet(isPresented: $showWalks) { WalkSetupView().themedText() }
             .confirmationDialog("Erase every workout and setting?", isPresented: $confirmErase, titleVisibility: .visible) {
                 Button("Erase", role: .destructive) { store.eraseAll() }
             }

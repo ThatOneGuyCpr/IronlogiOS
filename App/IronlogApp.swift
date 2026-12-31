@@ -131,7 +131,7 @@ struct RootView: View {
     }
 
     /// Links from widgets: ironlog://start and ironlog://moveup/<exercise id>.
-    /// Shortcuts also returns here with ironlog://health-saved, which needs nothing.
+    /// Shortcuts also returns here with ironlog://health-saved and ironlog://walks-synced, which need nothing.
     private func handle(_ url: URL) {
         guard url.scheme == "ironlog" else { return }
         switch url.host {

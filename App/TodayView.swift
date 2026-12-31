@@ -698,10 +698,19 @@ struct TodayView: View {
             HStack(alignment: .firstTextBaseline) {
                 SectionTitle(Theme.words.thisWeek)
                 Spacer()
-                Text(Theme.skin.id == "mainevent" ? "\(done)–0 OF \(store.data.plan.days)" : "\(done) of \(store.data.plan.days) done")
-                    .contentTransition(.numericText(value: Double(done)))
-                    .font(Theme.font(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.skin.id == "mainevent" ? Theme.accentText : Theme.sub)
+                if Theme.skin.card == .swiss {
+                    Text("\(done)/\(store.data.plan.days)")
+                        .contentTransition(.numericText(value: Double(done)))
+                        .font(Theme.label(12, .bold))
+                        .tracking(0.9)
+                        .foregroundStyle(Theme.ink)
+                        .accessibilityLabel("\(done) of \(store.data.plan.days) done")
+                } else {
+                    Text(Theme.skin.id == "mainevent" ? "\(done)–0 OF \(store.data.plan.days)" : "\(done) of \(store.data.plan.days) done")
+                        .contentTransition(.numericText(value: Double(done)))
+                        .font(Theme.font(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.skin.id == "mainevent" ? Theme.accentText : Theme.sub)
+                }
             }
             if Theme.skin.id == "8bit" {
                 // XP bar: one block per planned workout.
@@ -977,7 +986,7 @@ struct TodayView: View {
         }
         .padding(5)
         .background(Theme.skin.card == .aero ? Color.white.opacity(0.85) : Theme.card, in: RoundedRectangle(cornerRadius: Theme.radius(18), style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Theme.radius(18), style: .continuous).stroke(Theme.skin.isGlacier ? Theme.cardBorder : Theme.fieldBorder, lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: Theme.radius(18), style: .continuous).stroke(Theme.skin.isGlacier ? Theme.cardBorder : Theme.edge, lineWidth: Theme.lineWidth))
     }
 
     private func pickerRow(_ options: [RoutineID], selected: RoutineID, fixedWidth: Bool) -> some View {
@@ -1016,7 +1025,7 @@ struct TodayView: View {
             .padding(.top, 16)
             .padding(.bottom, 6)
             ForEach(Array(routine.active(store.data.plan.intensity).enumerated()), id: \.element) { n, i in
-                LineupRow(index: n + 1, slot: routine.slots[i], exercise: picks[i], routine: routine)
+                LineupRow(index: n + 1, place: i, slot: routine.slots[i], exercise: picks[i], routine: routine)
             }
         }
         .glacierCard(padding: 0)
@@ -1026,6 +1035,8 @@ struct TodayView: View {
 private struct LineupRow: View {
     @EnvironmentObject private var store: Store
     let index: Int
+    /// Position in `routine.slots`.
+    let place: Int
     let slot: Slot
     let exercise: Exercise?
     let routine: RoutineID
@@ -1063,7 +1074,7 @@ private struct LineupRow: View {
                     }
                 }
                 if let ex = exercise {
-                    Text(store.prescription(ex.id, routine: routine).short(for: ex) + " rest")
+                    Text(store.prescription(ex.id, routine: routine, slot: place).short(for: ex) + " rest")
                         .font(Theme.font(size: 13))
                         .foregroundStyle(Theme.sub)
                 }

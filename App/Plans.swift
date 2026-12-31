@@ -307,6 +307,15 @@ struct IntensityPicker: View {
                 .font(Theme.font(size: 13))
                 .foregroundStyle(Theme.sub)
                 .fixedSize(horizontal: false, vertical: true)
+            // Two-day plans can't fit everything at Normal, so say what sits out.
+            let sets = store.weeklySets(for: plan)
+            let missing = Muscle.allCases.filter { (sets[$0] ?? 0) == 0 }
+            if !missing.isEmpty {
+                Text("No direct work for: " + missing.map { $0.name.lowercased() }.joined(separator: ", ") + ".")
+                    .font(Theme.font(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.warn)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Text("You can also switch it any day on the Train screen.")
                 .font(Theme.font(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.accentText)

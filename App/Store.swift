@@ -123,6 +123,11 @@ struct AppData: Codable {
     var knownEquipment: [String] = Equipment.allCases.map { $0.rawValue }
     /// Program, days per week, set days and muscle focus.
     var plan = Plan()
+    /// Body weight, newest first, one per day.
+    var weighIns: [WeighIn] = []
+    /// Steps and walks from Health, newest first.
+    var activity: [DayActivity] = []
+    var activitySynced: Date? = nil
 
     init() {}
 
@@ -167,6 +172,9 @@ struct AppData: Codable {
         skin = try c.decodeIfPresent(String.self, forKey: .skin) ?? d.skin
         skinColor = try c.decodeIfPresent(String.self, forKey: .skinColor) ?? d.skinColor
         skinIcon = try c.decodeIfPresent(Bool.self, forKey: .skinIcon) ?? d.skinIcon
+        weighIns = (try? c.decodeIfPresent([WeighIn].self, forKey: .weighIns)) ?? d.weighIns
+        activity = (try? c.decodeIfPresent([DayActivity].self, forKey: .activity)) ?? d.activity
+        activitySynced = try? c.decodeIfPresent(Date.self, forKey: .activitySynced)
     }
 }
 
@@ -227,8 +235,13 @@ final class Store: ObservableObject {
 
     private var saveTask: Task<Void, Never>?
 
-    init() {
-        data = Store.load()
+    /// The running app's store, so Shortcuts actions change what's on screen instead of the file behind it.
+    private(set) static weak var live: Store?
+
+    /// Tests pass their own data; the app loads what's saved.
+    init(data given: AppData? = nil) {
+        data = given ?? Store.load()
+        if given == nil { Store.live = self }
         applyLook(accentChanged: true)
         syncWidget()
     }
@@ -290,9 +303,7 @@ final class Store: ObservableObject {
 
     /// Backup JSON built straight from disk, for the Shortcuts action.
     static func backupData() -> Data? {
-        let data = load()
-        let file = ExportFile(history: data.history, hidden: data.hidden, open: data.open,
-                              overrides: data.overrides, notes: data.notes, videoOverrides: data.videoOverrides)
+        let file = ExportFile(load())
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -331,11 +342,12 @@ final class Store: ObservableObject {
 
     /// What to actually do today: the base, adjusted by the plan's focus, program and intensity.
     /// `routine` defaults to the workout in progress; `plan` defaults to yours (pass one to preview).
-    func prescription(_ id: String, routine: RoutineID? = nil, plan override: Plan? = nil) -> Prescription {
+    /// `slot` is its place in the routine, worked out when you don't pass it.
+    func prescription(_ id: String, routine: RoutineID? = nil, slot given: Int? = nil, plan override: Plan? = nil) -> Prescription {
         var p = basePrescription(id)
         let plan = override ?? data.plan
         let r = routine ?? data.session?.routine
-        let slot = r.flatMap { r in r.slots.firstIndex(where: { $0.candidates.contains(id) }) }
+        let slot = given ?? r.flatMap { slotIndex(of: id, in: $0, level: plan.intensity) }
         let main = (slot ?? 0) < 3
         p.sets = plan.sets(p.sets, for: Library.muscleByID[id], main: main)
         if plan.program.powerDays, let r, r.variant == "A",
@@ -347,6 +359,17 @@ final class Store: ObservableObject {
         }
         p.rest = plan.intensity.rest(p.rest, main: main)
         return p
+    }
+
+    /// Where an exercise sits in a routine: its place in the workout in progress, else where today's
+    /// lineup puts it, else the first slot that lists it. The same exercise can be a main lift in one
+    /// slot and an accessory in another, and only main lifts get Max's extra set.
+    private func slotIndex(of id: String, in routine: RoutineID, level: Intensity) -> Int? {
+        if let s = data.session, s.routine == routine, let item = s.items.first(where: { $0.exerciseID == id }) {
+            return item.slot
+        }
+        return plan(routine, level: level).firstIndex { $0?.id == id }
+            ?? routine.slots.firstIndex { $0.candidates.contains(id) }
     }
 
     /// True when the plan marks this exercise's muscle to grow.
@@ -368,7 +391,7 @@ final class Store: ObservableObject {
         // Rebuild unstarted sets for this exercise in the current workout.
         if var s = data.session {
             for k in s.items.indices where s.items[k].exerciseID == id && !s.items[k].hasDone {
-                s.items[k].sets = buildSets(id)
+                s.items[k].sets = buildSets(id, slot: s.items[k].slot)
             }
             data.session = s
         }
@@ -424,7 +447,9 @@ final class Store: ObservableObject {
         guard let ex = Library.byID[id], let last = lastPerformance(id) else { return nil }
         let p = prescription(id)
         let top = last.sets.map { $0.weight }.max() ?? 0
-        let hit = !ex.timed && top > 0 && last.sets.count >= p.sets && last.sets.allSatisfy { $0.reps >= p.high }
+        // Extra sets from Max or a Grow focus don't raise the bar for a session done without them.
+        let needed = min(p.sets, basePrescription(id).sets)
+        let hit = !ex.timed && top > 0 && last.sets.count >= needed && last.sets.allSatisfy { $0.reps >= p.high }
         return Suggestion(date: last.date, sets: last.sets, hitTop: hit, nextWeight: hit ? top + ex.increment : nil)
     }
 
@@ -443,8 +468,8 @@ final class Store: ObservableObject {
         w == w.rounded() ? String(Int(w)) : String(format: "%.1f", w)
     }
 
-    func buildSets(_ id: String, routine: RoutineID? = nil) -> [SetLog] {
-        let p = prescription(id, routine: routine)
+    func buildSets(_ id: String, routine: RoutineID? = nil, slot: Int? = nil) -> [SetLog] {
+        let p = prescription(id, routine: routine, slot: slot)
         let sug = suggestion(id)
         return (0..<max(1, p.sets)).map { i in
             var s = SetLog()
@@ -474,7 +499,7 @@ final class Store: ObservableObject {
         let level = data.plan.intensity
         let picks = plan(routine)
         let items = routine.active(level).map { i in
-            ItemLog(slot: i, exerciseID: picks[i]?.id, sets: picks[i].map { buildSets($0.id, routine: routine) } ?? [],
+            ItemLog(slot: i, exerciseID: picks[i]?.id, sets: picks[i].map { buildSets($0.id, routine: routine, slot: i) } ?? [],
                     superset: data.supersetsByDefault && routine.pairs(i, level))
         }
         data.session = Session(routine: routine, start: Date(), items: items)
@@ -578,17 +603,17 @@ final class Store: ObservableObject {
         var item = s.items[i]
         if item.hasDone {
             let done = item.sets.filter { $0.done }
-            let remaining = max(1, prescription(id).sets - done.count)
+            let remaining = max(1, prescription(id, slot: item.slot).sets - done.count)
             item.sets = done
             s.items[i] = item
             let fresh = ItemLog(slot: item.slot, exerciseID: id, manual: true,
-                                sets: Array(buildSets(id).prefix(remaining)))
+                                sets: Array(buildSets(id, slot: item.slot).prefix(remaining)))
             s.items.insert(fresh, at: i + 1)
         } else {
             item.exerciseID = id
             item.manual = true
             item.skipped = false
-            item.sets = buildSets(id)
+            item.sets = buildSets(id, slot: item.slot)
             s.items[i] = item
         }
         data.session = s
@@ -628,7 +653,7 @@ final class Store: ObservableObject {
                 s.items[idx].exerciseID = pick
                 s.items[idx].manual = false
                 s.items[idx].skipped = false
-                s.items[idx].sets = pick.map { buildSets($0) } ?? []
+                s.items[idx].sets = pick.map { buildSets($0, slot: item.slot) } ?? []
             }
         }
         data.session = s
@@ -866,10 +891,10 @@ final class Store: ObservableObject {
         var i = 0
         while i < picks.count {
             guard let ex = picks[i] else { i += 1; continue }
-            let p = prescription(ex.id, routine: routine, plan: override)
+            let p = prescription(ex.id, routine: routine, slot: i, plan: override)
             if data.supersetsByDefault, routine.pairs(i, level),
                i + 1 < picks.count, let partner = picks[i + 1] {
-                let q = prescription(partner.id, routine: routine, plan: override)
+                let q = prescription(partner.id, routine: routine, slot: i + 1, plan: override)
                 seconds += max(p.sets, q.sets) * (90 + max(p.rest, q.rest))
                 i += 2
             } else {
@@ -1088,6 +1113,97 @@ final class Store: ObservableObject {
         return out
     }
 
+    // MARK: Body weight
+
+    /// One weigh-in a day: logging again replaces that day's. Pass `replacing` when editing.
+    func logWeight(_ pounds: Double, on date: Date = Date(), replacing id: UUID? = nil) {
+        let day = DayActivity.key(date)
+        var list = data.weighIns.filter { $0.id != id && DayActivity.key($0.date) != day }
+        list.append(WeighIn(date: date, pounds: pounds))
+        data.weighIns = list.sorted { $0.date > $1.date }
+    }
+
+    func deleteWeighIn(_ id: UUID) {
+        data.weighIns.removeAll { $0.id == id }
+    }
+
+    // MARK: Steps and walks
+
+    static let walksShortcut = "Ironlog Walks"
+
+    /// Called by the Shortcuts action. Returns a line describing what arrived.
+    static func receiveSteps(_ text: String) throws -> String {
+        let days = try StepImport.days(from: text)
+        if let live {
+            live.data.activity = DayActivity.merge(days, into: live.data.activity)
+            live.data.activitySynced = Date()
+            live.saveNow()
+        } else {
+            // Not running: change the file, but only one that reads cleanly.
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            guard let raw = try? Data(contentsOf: fileURL), var saved = try? decoder.decode(AppData.self, from: raw) else {
+                throw BackupError.unreadable
+            }
+            saved.activity = DayActivity.merge(days, into: saved.activity)
+            saved.activitySynced = Date()
+            write(saved)
+        }
+        let today = days.first { $0.day == DayActivity.key(Date()) }
+        let walks = days.reduce(0) { $0 + $1.walks.count }
+        return "\((today?.steps ?? 0).formatted()) steps today, \(walks.counted("walk")) in the last week"
+    }
+
+    struct StepDay: Identifiable {
+        let id: Int
+        let letter: String
+        let steps: Int
+        let walkMinutes: Int
+        let isToday: Bool
+    }
+
+    /// Monday to Sunday of this week.
+    func stepsThisWeek() -> [StepDay] {
+        let cal = weekCalendar
+        guard let start = cal.dateInterval(of: .weekOfYear, for: Date())?.start else { return [] }
+        let letters = ["M", "T", "W", "T", "F", "S", "S"]
+        return (0..<7).compactMap { i in
+            guard let day = cal.date(byAdding: .day, value: i, to: start) else { return nil }
+            let key = DayActivity.key(day)
+            let a = data.activity.first { $0.day == key }
+            return StepDay(id: i, letter: letters[i], steps: a?.steps ?? 0, walkMinutes: a?.walkMinutes ?? 0, isToday: cal.isDateInToday(day))
+        }
+    }
+
+    /// Walks this week, newest first.
+    func walksThisWeek() -> [Walk] {
+        guard let week = weekCalendar.dateInterval(of: .weekOfYear, for: Date()) else { return [] }
+        return data.activity.flatMap { $0.walks }.filter { week.contains($0.start) }.sorted { $0.start > $1.start }
+    }
+
+    /// Average steps over the last seven finished days that have data.
+    func averageSteps() -> Int? {
+        let today = DayActivity.key(Date())
+        guard let from = Calendar.current.date(byAdding: .day, value: -7, to: Date()) else { return nil }
+        let first = DayActivity.key(from)
+        let days = data.activity.filter { $0.day < today && $0.day >= first }
+        guard !days.isEmpty else { return nil }
+        return days.reduce(0) { $0 + $1.steps } / days.count
+    }
+
+    /// Runs the walks shortcut and comes back here.
+    func walksShortcutURL() -> URL? {
+        var c = URLComponents()
+        c.scheme = "shortcuts"
+        c.host = "x-callback-url"
+        c.path = "/run-shortcut"
+        c.queryItems = [
+            URLQueryItem(name: "name", value: Store.walksShortcut),
+            URLQueryItem(name: "x-success", value: "ironlog://walks-synced"),
+        ]
+        return c.url
+    }
+
     // MARK: Apple Health through Shortcuts
 
     func healthShortcutURL(minutes: Int) -> URL? {
@@ -1115,11 +1231,23 @@ final class Store: ObservableObject {
         var overrides: [String: Prescription]
         var notes: [String: String]? = nil
         var videoOverrides: [String: String]? = nil
+        var weighIns: [WeighIn]? = nil
+        var activity: [DayActivity]? = nil
+
+        init(_ data: AppData) {
+            history = data.history
+            hidden = data.hidden
+            open = data.open
+            overrides = data.overrides
+            notes = data.notes
+            videoOverrides = data.videoOverrides
+            weighIns = data.weighIns
+            activity = data.activity
+        }
     }
 
     func exportFileURL() -> URL? {
-        let file = ExportFile(history: data.history, hidden: data.hidden, open: data.open, overrides: data.overrides,
-                              notes: data.notes, videoOverrides: data.videoOverrides)
+        let file = ExportFile(data)
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -1153,6 +1281,13 @@ final class Store: ObservableObject {
             for (k, v) in native.overrides where data.overrides[k] == nil { data.overrides[k] = v }
             for (k, v) in native.notes ?? [:] where data.notes[k] == nil { data.notes[k] = v }
             for (k, v) in native.videoOverrides ?? [:] where data.videoOverrides[k] == nil { data.videoOverrides[k] = v }
+            // What's already on the phone wins for a day both have.
+            let weighed = Set(data.weighIns.map { DayActivity.key($0.date) })
+            data.weighIns = (data.weighIns + (native.weighIns ?? []).filter { !weighed.contains(DayActivity.key($0.date)) })
+                .sorted { $0.date > $1.date }
+            let walked = Set(data.activity.map { $0.day })
+            data.activity = (data.activity + (native.activity ?? []).filter { !walked.contains($0.day) })
+                .sorted { $0.day > $1.day }
         } else {
             guard let obj = try JSONSerialization.jsonObject(with: raw) as? [String: Any],
                   (obj["app"] as? String) == "ironlog",

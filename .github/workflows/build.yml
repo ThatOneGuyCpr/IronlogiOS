@@ -33,6 +33,21 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate
 
+      - name: Test
+        run: |
+          set -o pipefail
+          SIM=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          d = json.load(sys.stdin)['devices']
+          ios = [(tuple(int(x) for x in k.split('iOS-')[1].split('-')), k) for k in d if 'iOS-' in k]
+          print(next(p['udid'] for _, k in sorted(ios, reverse=True) for p in d[k] if p['name'].startswith('iPhone')))
+          ")
+          xcodebuild test -project Ironlog.xcodeproj -scheme IronlogTests \
+            -destination "platform=iOS Simulator,id=$SIM" \
+            -derivedDataPath dd CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee tests.log | grep -E "error:|Test Suite 'All tests'|Executed .* tests|TEST (SUCCEEDED|FAILED)"
+          echo "::notice title=Tests::$(grep -E 'Executed [0-9]+ tests' tests.log | tail -1 | xargs)"
+
       - name: Build iPhone app and widget
         run: |
           set -o pipefail
@@ -58,7 +73,7 @@ jobs:
         if: always()
         run: |
           echo "::notice title=Toolchain::$(xcodebuild -version | tr '\n' ' ')"
-          for f in ios.log watch.log; do
+          for f in tests.log ios.log watch.log; do
             [ -f "$f" ] || continue
             grep -E "error:" "$f" | sort -u | head -25 | while IFS= read -r line; do echo "::error title=$f::$line"; done
           done
