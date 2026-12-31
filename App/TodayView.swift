@@ -237,7 +237,8 @@ struct TodayView: View {
             .tracking(0.5)
             .foregroundStyle(Theme.ink)
             .buttonStyle(.plain)
-            Rectangle().fill(Theme.ink).frame(height: 4)
+            // The rest day card brings its own rule.
+            if !resting { Rectangle().fill(Theme.ink).frame(height: 4) }
         }
     }
 

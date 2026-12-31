@@ -84,6 +84,10 @@ struct WeightCard: View {
         let values = points.flatMap { [$0.pounds, $0.trend] }
         let low = (values.min() ?? 0) - 1
         let high = (values.max() ?? 1) + 1
+        let first = points.first?.date ?? from
+        let span = (points.last?.date ?? first).timeIntervalSince(first)
+        // Each label starts at its date and has a third of the width, so none get cut off.
+        let marks = span >= 3 * 86_400 ? [0, 1, 2].map { first.addingTimeInterval(span * Double($0) / 3) } : [first]
         return Chart {
             ForEach(points) { p in
                 PointMark(x: .value("Date", p.date), y: .value("Weight", p.pounds))
@@ -99,7 +103,7 @@ struct WeightCard: View {
         }
         .chartYScale(domain: low...high)
         .chartXAxis {
-            AxisMarks(values: .automatic(desiredCount: 4)) { _ in
+            AxisMarks(values: marks) { _ in
                 AxisValueLabel(format: .dateTime.month(.abbreviated).day())
                     .font(Theme.font(size: 11, weight: .semibold))
                     .foregroundStyle(Theme.sub)
@@ -145,6 +149,7 @@ struct WeighInSheet: View {
                                 .font(Theme.font(size: 17, weight: .semibold))
                                 .foregroundStyle(Theme.sub)
                         }
+                        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
                         DatePicker("When", selection: $date, in: ...Date())
                             .foregroundStyle(Theme.ink)
                     } footer: {
@@ -266,7 +271,7 @@ struct WalksCard: View {
         let minutes = walks.reduce(0) { $0 + $1.minutes }
         let most = max(1, days.map { $0.steps }.max() ?? 1)
         return VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 0) {
+            HStack(spacing: 8) {
                 stat("\(walks.count)", walks.count == 1 ? "walk this week" : "walks this week")
                 stat("\(minutes)", "walk minutes")
                 stat(store.averageSteps().map { $0.formatted() } ?? "–", "steps a day")

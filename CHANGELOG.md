@@ -4,6 +4,11 @@ Versions follow `MAJOR.MINOR.PATCH`. Everything before 1.0.0 is pre-launch.
 Bump MINOR for new features, PATCH for fixes, in `project.yml` (`MARKETING_VERSION`).
 Releases show only the version number.
 
+## 0.12.1
+- Fixed: the arrow on Full Body days could show as a blue emoji.
+- Weight chart dates no longer get cut off.
+- Swiss: Recent on Progress lines up with the sections above it, and rest days have one rule under the date instead of two.
+
 ## 0.12.0
 - Body weight on Progress: log a weigh-in and see a smoothed trend line over the daily numbers, plus pounds per week once there's enough to go on. Past weigh-ins can be added, edited and deleted.
 - Walks and steps on Progress: a shortcut sends step samples from Health when you open Ironlog. Walks of 10 minutes or more are picked out automatically, and steps your iPhone and Watch both counted only count once. Setup is in Settings, under Apple Health.

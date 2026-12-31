@@ -262,7 +262,7 @@ enum RoutineID: String, CaseIterable, Codable, Identifiable {
         switch self {
         case .upperA, .upperB: return "↑" + variant
         case .lowerA, .lowerB: return "↓" + variant
-        case .fullA, .fullB, .fullC: return "↕" + variant
+        case .fullA, .fullB, .fullC: return "↕\u{FE0E}" + variant  // without FE0E iOS draws ↕ as an emoji
         default: return badge
         }
     }

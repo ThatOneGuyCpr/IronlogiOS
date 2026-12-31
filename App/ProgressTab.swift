@@ -137,16 +137,18 @@ struct ProgressTab: View {
     // MARK: Recent
 
     private var recentCard: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        // Swiss has no card edges, so its rows line up with everything else.
+        let inset: CGFloat = Theme.skin.card == .swiss ? 0 : 18
+        return VStack(alignment: .leading, spacing: 0) {
             SectionTitle("Recent")
-                .padding(.horizontal, 18)
-                .padding(.top, 16)
+                .padding(.horizontal, inset)
+                .padding(.top, Theme.skin.card == .swiss ? 4 : 16)
                 .padding(.bottom, 6)
             if store.data.history.isEmpty {
                 Text("No workouts yet.")
                     .font(Theme.font(size: 14))
                     .foregroundStyle(Theme.sub)
-                    .padding(.horizontal, 18)
+                    .padding(.horizontal, inset)
                     .padding(.bottom, 16)
             }
             ForEach(store.data.history.prefix(5)) { entry in
@@ -168,7 +170,7 @@ struct ProgressTab: View {
                             .monospacedDigit()
                             .foregroundStyle(Theme.sub)
                     }
-                    .padding(.horizontal, 18)
+                    .padding(.horizontal, inset)
                     .padding(.vertical, 12)
                     .overlay(alignment: .top) { Rectangle().fill(Theme.faint).frame(height: 1) }
                     .contentShape(Rectangle())
