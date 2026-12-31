@@ -50,6 +50,8 @@ struct Session: Codable, Hashable {
     var routine: RoutineID
     var start: Date
     var items: [ItemLog]
+    /// Started during a light week.
+    var light: Bool? = nil
 }
 
 struct HistorySet: Codable, Hashable {
@@ -69,6 +71,10 @@ struct HistoryEntry: Codable, Hashable, Identifiable {
     var routine: RoutineID
     var duration: TimeInterval
     var items: [HistoryItem]
+    /// Done during a light week. These don't count toward progression, trends or plateaus.
+    var light: Bool? = nil
+    /// The intensity it was done at. Missing before 0.13.
+    var level: Intensity? = nil
 
     var setCount: Int {
         items.reduce(0) { total, item in total + item.sets.count }
@@ -128,6 +134,11 @@ struct AppData: Codable {
     /// Steps and walks from Health, newest first.
     var activity: [DayActivity] = []
     var activitySynced: Date? = nil
+    /// End of the current or last light week.
+    var lightUntil: Date? = nil
+    var lightSnoozed: Date? = nil
+    /// When you last answered the two-week check-in.
+    var intensityChecked: Date? = nil
 
     init() {}
 
@@ -175,6 +186,9 @@ struct AppData: Codable {
         weighIns = (try? c.decodeIfPresent([WeighIn].self, forKey: .weighIns)) ?? d.weighIns
         activity = (try? c.decodeIfPresent([DayActivity].self, forKey: .activity)) ?? d.activity
         activitySynced = try? c.decodeIfPresent(Date.self, forKey: .activitySynced)
+        lightUntil = try? c.decodeIfPresent(Date.self, forKey: .lightUntil)
+        lightSnoozed = try? c.decodeIfPresent(Date.self, forKey: .lightSnoozed)
+        intensityChecked = try? c.decodeIfPresent(Date.self, forKey: .intensityChecked)
     }
 }
 
@@ -343,7 +357,8 @@ final class Store: ObservableObject {
     /// What to actually do today: the base, adjusted by the plan's focus, program and intensity.
     /// `routine` defaults to the workout in progress; `plan` defaults to yours (pass one to preview).
     /// `slot` is its place in the routine, worked out when you don't pass it.
-    func prescription(_ id: String, routine: RoutineID? = nil, slot given: Int? = nil, plan override: Plan? = nil) -> Prescription {
+    /// `light` defaults to whether it's a light week; previews of a plan ignore light weeks.
+    func prescription(_ id: String, routine: RoutineID? = nil, slot given: Int? = nil, plan override: Plan? = nil, light: Bool? = nil) -> Prescription {
         var p = basePrescription(id)
         let plan = override ?? data.plan
         let r = routine ?? data.session?.routine
@@ -358,8 +373,12 @@ final class Store: ObservableObject {
             p.rest = max(p.rest, 120)
         }
         p.rest = plan.intensity.rest(p.rest, main: main)
+        if light ?? (override == nil && lightNow) { p.sets = max(min(2, p.sets), p.sets - 1) }
         return p
     }
+
+    /// The workout in progress keeps what it started with.
+    private var lightNow: Bool { data.session.map { $0.light == true } ?? isLightWeek }
 
     /// Where an exercise sits in a routine: its place in the workout in progress, else where today's
     /// lineup puts it, else the first slot that lists it. The same exercise can be a main lift in one
@@ -434,7 +453,8 @@ final class Store: ObservableObject {
     // MARK: Progression
 
     func lastPerformance(_ id: String) -> (date: Date, sets: [HistorySet])? {
-        for entry in data.history {
+        // Light weeks don't count: the week after picks up where you left off.
+        for entry in data.history where entry.light != true {
             if let item = entry.items.first(where: { $0.exerciseID == id }), !item.sets.isEmpty {
                 return (entry.date, item.sets)
             }
@@ -449,7 +469,7 @@ final class Store: ObservableObject {
         let top = last.sets.map { $0.weight }.max() ?? 0
         // Extra sets from Max or a Grow focus don't raise the bar for a session done without them.
         let needed = min(p.sets, basePrescription(id).sets)
-        let hit = !ex.timed && top > 0 && last.sets.count >= needed && last.sets.allSatisfy { $0.reps >= p.high }
+        let hit = !ex.timed && top > 0 && last.sets.count >= needed && last.sets.allSatisfy { $0.reps >= p.high } && !lightNow
         return Suggestion(date: last.date, sets: last.sets, hitTop: hit, nextWeight: hit ? top + ex.increment : nil)
     }
 
@@ -471,16 +491,21 @@ final class Store: ObservableObject {
     func buildSets(_ id: String, routine: RoutineID? = nil, slot: Int? = nil) -> [SetLog] {
         let p = prescription(id, routine: routine, slot: slot)
         let sug = suggestion(id)
+        let light = lightNow
+        // A move-up waits until the light week is over.
+        let pending = light ? nil : data.pendingWeight[id]
         return (0..<max(1, p.sets)).map { i in
             var s = SetLog()
-            if sug == nil, let pending = data.pendingWeight[id] {
+            if sug == nil, let pending {
                 s.weight = Store.fmt(pending)
             }
             if let sug {
                 var prev: HistorySet? = nil
                 if i < sug.sets.count { prev = sug.sets[i] } else { prev = sug.sets.last }
-                if let pending = data.pendingWeight[id] {
+                if let pending {
                     s.weight = Store.fmt(pending)
+                } else if light, let prev, prev.weight > 0 {
+                    s.weight = Store.fmt(lightWeight(prev.weight, for: id))
                 } else if let next = sug.nextWeight {
                     s.weight = Store.fmt(next)
                 } else if let prev, prev.weight > 0 {
@@ -498,11 +523,12 @@ final class Store: ObservableObject {
         let routine = todayRoutine
         let level = data.plan.intensity
         let picks = plan(routine)
+        let light = isLightWeek
         let items = routine.active(level).map { i in
             ItemLog(slot: i, exerciseID: picks[i]?.id, sets: picks[i].map { buildSets($0.id, routine: routine, slot: i) } ?? [],
                     superset: data.supersetsByDefault && routine.pairs(i, level))
         }
-        data.session = Session(routine: routine, start: Date(), items: items)
+        data.session = Session(routine: routine, start: Date(), items: items, light: light ? true : nil)
         celebrated = []
     }
 
@@ -691,7 +717,8 @@ final class Store: ObservableObject {
         data.selectedRoutine = nil
         guard !items.isEmpty else { return }
         let entry = HistoryEntry(id: UUID().uuidString, date: s.start, routine: s.routine,
-                                 duration: Date().timeIntervalSince(s.start), items: items)
+                                 duration: Date().timeIntervalSince(s.start), items: items,
+                                 light: s.light, level: data.plan.intensity)
         var lockedBefore: Set<String> = []
         if data.unlockIcons {
             let before = trainingTotals()
@@ -704,7 +731,9 @@ final class Store: ObservableObject {
             let after = trainingTotals()
             newUnlocks = AppIcons.all.filter { lockedBefore.contains($0.id) && isUnlocked($0, totals: after) }
         }
-        for item in items { data.pendingWeight[item.exerciseID] = nil }
+        if s.light != true {
+            for item in items { data.pendingWeight[item.exerciseID] = nil }
+        }
         syncWidget()
         saveNow()
         lastFinished = entry
@@ -756,7 +785,7 @@ final class Store: ObservableObject {
         if let ex = trendExercises().first {
             snap.trend = WidgetSnapshot.Trend(name: ex.name, weights: trend(ex.id).map { $0.weight })
         }
-        if let p = stallPrompts().first {
+        if let p = stallPrompts().first(where: { $0.kind == .moveUp }) {
             snap.moveUp = WidgetSnapshot.MoveUp(id: p.id, name: p.name, weight: p.weight, sessions: p.sessions, next: p.next)
         }
         snap.save()
@@ -773,7 +802,7 @@ final class Store: ObservableObject {
 
     /// Weight to suggest in the nudge chip, if any.
     func nudgeWeight(_ id: String) -> Double? {
-        data.pendingWeight[id] ?? suggestion(id)?.nextWeight
+        lightNow ? nil : data.pendingWeight[id] ?? suggestion(id)?.nextWeight
     }
 
     // MARK: Week and progress
@@ -884,17 +913,17 @@ final class Store: ObservableObject {
 
     /// About how long a session takes: ~45s per set plus rest, and ~45s to set up each exercise.
     /// A superset pair shares one rest.
-    func estimatedMinutes(_ routine: RoutineID, plan override: Plan? = nil) -> Int {
+    func estimatedMinutes(_ routine: RoutineID, plan override: Plan? = nil, light: Bool? = nil) -> Int {
         let level = (override ?? data.plan).intensity
         let picks = plan(routine, level: level)
         var seconds = 45 * picks.compactMap { $0 }.count
         var i = 0
         while i < picks.count {
             guard let ex = picks[i] else { i += 1; continue }
-            let p = prescription(ex.id, routine: routine, slot: i, plan: override)
+            let p = prescription(ex.id, routine: routine, slot: i, plan: override, light: light)
             if data.supersetsByDefault, routine.pairs(i, level),
                i + 1 < picks.count, let partner = picks[i + 1] {
-                let q = prescription(partner.id, routine: routine, slot: i + 1, plan: override)
+                let q = prescription(partner.id, routine: routine, slot: i + 1, plan: override, light: light)
                 seconds += max(p.sets, q.sets) * (90 + max(p.rest, q.rest))
                 i += 2
             } else {
@@ -905,48 +934,6 @@ final class Store: ObservableObject {
         return max(5, Int((Double(seconds) / 300).rounded()) * 5)
     }
 
-    struct StallPrompt: Identifiable {
-        let id: String
-        let name: String
-        let weight: Double
-        let sessions: Int
-        let next: Double
-    }
-
-    /// Exercises stuck at the same top weight for `threshold` sessions in a row.
-    func stallPrompts(threshold: Int = 6) -> [StallPrompt] {
-        var seen = Set<String>()
-        var out: [StallPrompt] = []
-        for entry in data.history {
-            for item in entry.items {
-                if seen.contains(item.exerciseID) { continue }
-                seen.insert(item.exerciseID)
-                guard let ex = Library.byID[item.exerciseID], !ex.timed, data.pendingWeight[ex.id] == nil else { continue }
-                let tops: [Double] = data.history.compactMap { e in
-                    guard let it = e.items.first(where: { $0.exerciseID == ex.id }) else { return nil }
-                    return it.sets.map { $0.weight }.max() ?? 0
-                }
-                guard let w = tops.first, w > 0 else { continue }
-                let run = tops.prefix { $0 == w }.count
-                if run >= threshold && tops.count >= (data.snoozed[ex.id] ?? 0) {
-                    out.append(StallPrompt(id: ex.id, name: ex.name, weight: w, sessions: run, next: w + ex.increment))
-                }
-            }
-        }
-        return out
-    }
-
-    func acceptStall(_ p: StallPrompt) {
-        data.pendingWeight[p.id] = p.next
-        syncWidget()
-    }
-
-    func snoozeStall(_ p: StallPrompt) {
-        let count = data.history.filter { $0.items.contains { $0.exerciseID == p.id } }.count
-        data.snoozed[p.id] = count + 3
-        syncWidget()
-    }
-
     struct TrendPoint: Identifiable {
         let id: Int
         let date: Date
@@ -954,13 +941,9 @@ final class Store: ObservableObject {
     }
 
     func trend(_ id: String, limit: Int = 12) -> [TrendPoint] {
-        let points: [(Date, Double)] = data.history.compactMap { e in
-            guard let it = e.items.first(where: { $0.exerciseID == id }) else { return nil }
-            let w = it.sets.map { $0.weight }.max() ?? 0
-            return w > 0 ? (e.date, w) : nil
-        }
+        let points = sessions(of: id).filter { $0.top > 0 }
         return Array(points.prefix(limit).reversed()).enumerated().map {
-            TrendPoint(id: $0.offset, date: $0.element.0, weight: $0.element.1)
+            TrendPoint(id: $0.offset, date: $0.element.date, weight: $0.element.top)
         }
     }
 
@@ -1039,7 +1022,8 @@ final class Store: ObservableObject {
                 item.sets[j].weight = item.sets[j - 1].weight
                 item.sets[j].reps = item.sets[j - 1].reps
             } else if let id = item.exerciseID, let last = lastPerformance(id)?.sets.first {
-                item.sets[j].weight = last.weight > 0 ? Store.fmt(last.weight) : ""
+                let w = lightNow ? lightWeight(last.weight, for: id) : last.weight
+                item.sets[j].weight = last.weight > 0 ? Store.fmt(w) : ""
                 item.sets[j].reps = String(last.reps)
             }
         }
@@ -1090,6 +1074,7 @@ final class Store: ObservableObject {
 
     /// Records set in `entry`, compared with everything logged before it.
     func records(for entry: HistoryEntry) -> [Record] {
+        guard entry.light != true else { return [] }
         let older = data.history.filter { $0.date < entry.date && $0.id != entry.id }
         var out: [Record] = []
         for item in entry.items {

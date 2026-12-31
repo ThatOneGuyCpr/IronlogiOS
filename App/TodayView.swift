@@ -25,10 +25,12 @@ struct TodayView: View {
                 header
                 if resting {
                     restCard
+                    CoachCards()
                     weekCard
                     weekSoFar
                 } else {
                     heroCard
+                    CoachCards()
                     weekCard
                     routinePicker
                     lineupCard
@@ -318,7 +320,7 @@ struct TodayView: View {
         return HStack(spacing: 4) {
             ForEach(Intensity.allCases) { level in
                 let on = level == current
-                let minutes = store.estimatedMinutes(routine, plan: store.data.plan.with(level))
+                let minutes = store.estimatedMinutes(routine, plan: store.data.plan.with(level), light: store.isLightWeek)
                 Button {
                     withAnimation(.snappy) { store.setIntensity(level) }
                 } label: {

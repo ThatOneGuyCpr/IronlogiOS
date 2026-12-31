@@ -3,7 +3,6 @@
 Everything from the original plan has shipped: logging, presets, rest timers, move-up prompts, form videos, widgets, the lock screen rest timer, and the 0.6 and 0.7 visual updates. See CHANGELOG.md.
 
 ## On the way to 1.0
-- 0.13: per-exercise history with estimated one-rep max, plateau and deload prompts, and a check-in on intensity every two weeks.
 - 0.14: edit and reorder a day's lineup.
 - 1.0: after two weeks of daily use with no new bugs.
 

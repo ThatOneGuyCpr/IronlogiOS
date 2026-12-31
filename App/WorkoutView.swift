@@ -313,6 +313,7 @@ struct FocusCard: View {
     var focus: FocusState<SetField?>.Binding
     @State private var editingNote = false
     @State private var showClip = false
+    @State private var showHistory = false
 
     var body: some View {
         let ex = item.exerciseID.flatMap { Library.byID[$0] }
@@ -358,6 +359,7 @@ struct FocusCard: View {
                     Menu {
                         Button("Sets, reps and rest", systemImage: "slider.horizontal.3") { onEdit(ex.id) }
                         Button("Swap exercise", systemImage: "arrow.left.arrow.right") { onSwap() }
+                        Button("History", systemImage: "chart.xyaxis.line") { showHistory = true }
                         Button(paired ? "Undo superset" : "Superset with next", systemImage: "link") {
                             withAnimation(.snappy) { store.toggleSuperset(index) }
                         }
@@ -414,7 +416,15 @@ struct FocusCard: View {
                         .background(Theme.chip, in: RoundedRectangle(cornerRadius: Theme.radius(11), style: .continuous))
                         .foregroundStyle(Theme.sub)
                     if let w = store.nudgeWeight(ex.id) {
-                        Label("Try \(Store.fmt(w)) lb today", systemImage: "arrow.up")
+                        let lighter = w < (store.lastPerformance(ex.id)?.sets.map { $0.weight }.max() ?? 0)
+                        Label(lighter ? "Lighter today: \(Store.fmt(w)) lb" : "Try \(Store.fmt(w)) lb today", systemImage: lighter ? "arrow.down" : "arrow.up")
+                            .font(Theme.font(size: 13, weight: .bold))
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 7)
+                            .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: Theme.radius(11), style: .continuous))
+                            .foregroundStyle(Theme.accentText)
+                    } else if store.data.session?.light == true {
+                        Label("Light week", systemImage: "leaf")
                             .font(Theme.font(size: 13, weight: .bold))
                             .padding(.horizontal, 11)
                             .padding(.vertical, 7)
@@ -446,6 +456,19 @@ struct FocusCard: View {
             if let ex {
                 ClipPlayerSheet(exercise: ex)
                     .presentationDetents([.medium, .large])
+            }
+        }
+        .sheet(isPresented: $showHistory) {
+            if let ex {
+                NavigationStack {
+                    ExerciseHistoryView(exercise: ex)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Done") { showHistory = false }
+                            }
+                        }
+                }
+                .themedText()
             }
         }
     }
