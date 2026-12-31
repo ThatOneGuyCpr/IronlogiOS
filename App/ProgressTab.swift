@@ -18,8 +18,11 @@ struct ProgressTab: View {
                             .foregroundStyle(Theme.head)
                     }
                     stats
-                    ForEach(store.stallPrompts()) { prompt in
-                        StallCard(prompt: prompt)
+                    // When several lifts are stuck at once, Train offers a light week instead.
+                    if store.tiredLifts().isEmpty {
+                        ForEach(store.stallPrompts().prefix(2)) { prompt in
+                            StallCard(prompt: prompt)
+                        }
                     }
                     trendCard
                     WeightCard()
@@ -93,7 +96,7 @@ struct ProgressTab: View {
                         }
                     }
                     Spacer()
-                    Text(change >= 0 ? "+\(Store.fmt(change)) lb" : "\(Store.fmt(change)) lb")
+                    Text(change == 0 ? "No change" : change > 0 ? "+\(Store.fmt(change)) lb" : "\(Store.fmt(change)) lb")
                         .font(Theme.font(size: 13, weight: .bold))
                         .foregroundStyle(change > 0 ? Theme.goodText : Theme.sub)
                 }
@@ -111,7 +114,7 @@ struct ProgressTab: View {
                         .foregroundStyle(Theme.accent)
                 }
                 .chartXAxis(.hidden)
-                .chartYScale(domain: .automatic(includesZero: false))
+                .chartYScale(domain: ChartRange.around(points.map { $0.weight }))
                 .chartYAxis {
                     AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { _ in
                         AxisGridLine().foregroundStyle(Theme.faint)

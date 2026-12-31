@@ -3,6 +3,16 @@ import SwiftUI
 
 // Cards for plateaus, light weeks and the two-week check-in, plus the exercise history screens.
 
+/// Room above and below the data. A flat line would otherwise lose its scale.
+enum ChartRange {
+    static func around(_ values: [Double]) -> ClosedRange<Double> {
+        let low = values.min() ?? 0
+        let high = values.max() ?? 1
+        let pad = Swift.max((high - low) * 0.12, high * 0.02, 1)
+        return Swift.max(0, low - pad)...(high + pad)
+    }
+}
+
 // MARK: - Card
 
 /// A suggestion with one main answer and one way out.
@@ -54,6 +64,8 @@ struct CoachCard<Detail: View>: View {
         }
         .padding(18)
         .background(Theme.promptBg, in: RoundedRectangle(cornerRadius: Theme.radius(24), style: .continuous))
+        // The tint is see-through, so patterned themes need something solid under it.
+        .background(Theme.skin.isGlacier ? Color.clear : Theme.card, in: RoundedRectangle(cornerRadius: Theme.radius(24), style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Theme.radius(24), style: .continuous).stroke(Theme.promptBorder, lineWidth: 1))
     }
 }
@@ -119,7 +131,7 @@ struct CoachCards: View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 2) {
                 SectionTitle("Light week")
-                Text("One less set and about 10% lighter through \(until.addingTimeInterval(-1).formatted(.dateTime.weekday(.wide))).")
+                Text("One fewer set per exercise and about 10% lighter through \(until.addingTimeInterval(-1).formatted(.dateTime.weekday(.wide))).")
                     .font(Theme.font(size: 14))
                     .foregroundStyle(Theme.sub)
                     .fixedSize(horizontal: false, vertical: true)
@@ -139,7 +151,7 @@ struct CoachCards: View {
         let list = names.formatted(.list(type: .and))
         let who = lifts.count > 3 ? "\(lifts.count) lifts, including \(list)," : list.prefix(1).uppercased() + list.dropFirst()
         return CoachCard(icon: "leaf", title: "Take a light week?",
-                         text: "\(who) have stalled or slipped at the same time. That's usually fatigue. For 7 days you'd do one less set and about 10% less weight, then pick up where you left off.",
+                         text: "\(who) have stalled or slipped at the same time. That's usually fatigue. For 7 days you'd do one fewer set per exercise with about 10% less weight, then pick up where you left off.",
                          yes: "Start light week", no: "Not now",
                          onYes: { withAnimation { store.startLightWeek() } },
                          onNo: { withAnimation { store.snoozeLightWeek() } })
@@ -227,7 +239,8 @@ struct LiftSummary {
         let hasWeight = !ex.timed && sessions.contains { $0.top > 0 }
         timed = ex.timed
         weighted = hasWeight
-        peak = sessions.filter { !hasWeight || $0.top > 0 }.max { $0.score < $1.score }
+        // Oldest first, so a tie goes to the day you first did it.
+        peak = sessions.reversed().filter { !hasWeight || $0.top > 0 }.max { $0.score < $1.score }
         heaviest = sessions.flatMap { $0.sets }.max { ($0.weight, $0.reps) < ($1.weight, $1.reps) }
     }
 
@@ -276,7 +289,7 @@ struct ExerciseHistoryView: View {
 
     private func numbers(_ sum: LiftSummary, count: Int) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 8) {
+            HStack(alignment: .top, spacing: 14) {
                 stat(sum.headline ?? "–", sum.headlineLabel)
                 if sum.weighted, let h = sum.heaviest {
                     stat("\(Store.fmt(h.weight)) × \(h.reps)", "heaviest set")
@@ -335,7 +348,7 @@ struct ExerciseHistoryView: View {
                     }
                     Spacer()
                     let d = (points.last?.value ?? 0) - (points.first?.value ?? 0)
-                    Text((d >= 0 ? "+" : "−") + "\(Store.fmt(abs(d).rounded()))" + (sum.weighted ? " lb" : sum.timed ? "s" : ""))
+                    Text(abs(d) < 0.5 ? "No change" : (d > 0 ? "+" : "−") + "\(Store.fmt(abs(d).rounded()))" + (sum.weighted ? " lb" : sum.timed ? "s" : ""))
                         .font(Theme.font(size: 13, weight: .bold))
                         .foregroundStyle(d > 0 ? Theme.goodText : Theme.sub)
                 }
@@ -373,7 +386,7 @@ struct ExerciseHistoryView: View {
                 .symbolSize(p.id == points.last?.id ? 70 : 24)
                 .foregroundStyle(Theme.accent)
         }
-        .chartYScale(domain: .automatic(includesZero: false))
+        .chartYScale(domain: ChartRange.around(points.map { $0.value }))
         .chartXAxis {
             AxisMarks(values: marks) { _ in
                 AxisValueLabel(format: .dateTime.month(.abbreviated).day())

@@ -7,7 +7,7 @@ Releases show only the version number.
 ## 0.13.0
 - Exercise history: estimated one-rep max, heaviest set, a chart of either, and every session. Open it from Progress, from a finished workout, or from the menu on an exercise mid-workout.
 - Plateau prompts are smarter. They only show up after six sessions at the same weight with no extra reps, then suggest moving up, dropping about 10% to rebuild, or earning more reps when the next jump is too big.
-- Light week: when three or more lifts stall or slip at once, Ironlog offers seven days of one less set and about 10% less weight. Afterward you pick up where you left off, and the light workouts don't count against your trends or records.
+- Light week: when three or more lifts stall or slip at once, Ironlog offers seven days with one fewer set per exercise and about 10% less weight. Afterward you pick up where you left off, and the light workouts don't count against your trends or records.
 - Two-week check-in on Train: how many lifts went up, held or dropped, how many planned workouts you made, and whether to stay at your intensity or change it.
 
 ## 0.12.1
