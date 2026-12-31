@@ -85,7 +85,7 @@ struct HistoryDetail: View {
                     }
                     .padding(.vertical, 4)
                 } header: {
-                    FormHeader(entry.date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
+                    FormHeader(entry.date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()) + (entry.light == true ? " · Light week" : ""))
                 }
                 if !records.isEmpty {
                     Section {
@@ -104,12 +104,25 @@ struct HistoryDetail: View {
                     }
                 }
                 ForEach(Array(entry.items.enumerated()), id: \.offset) { _, item in
-                    Section(header: FormHeader(item.name)) {
+                    Section {
                         ForEach(Array(item.sets.enumerated()), id: \.offset) { k, s in
                             HStack {
                                 Text("Set \(k + 1)").font(Theme.font(size: 16)).foregroundStyle(Theme.sub)
                                 Spacer()
                                 Text(line(item, s)).font(Theme.num(16, .semibold)).foregroundStyle(Theme.ink)
+                            }
+                        }
+                    } header: {
+                        HStack {
+                            FormHeader(item.name)
+                            Spacer()
+                            if let ex = Library.byID[item.exerciseID] {
+                                NavigationLink("History") { ExerciseHistoryView(exercise: ex) }
+                                    .font(Theme.font(size: 13, weight: .semibold))
+                                    .foregroundStyle(Theme.accentText)
+                                    .buttonStyle(.plain)
+                                    .textCase(nil)
+                                    .accessibilityLabel("\(ex.name) history")
                             }
                         }
                     }

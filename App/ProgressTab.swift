@@ -18,8 +18,11 @@ struct ProgressTab: View {
                             .foregroundStyle(Theme.head)
                     }
                     stats
-                    ForEach(store.stallPrompts()) { prompt in
-                        StallCard(prompt: prompt)
+                    // When several lifts are stuck at once, Train offers a light week instead.
+                    if store.tiredLifts().isEmpty {
+                        ForEach(store.stallPrompts().prefix(2)) { prompt in
+                            StallCard(prompt: prompt)
+                        }
                     }
                     trendCard
                     WeightCard()
@@ -93,7 +96,7 @@ struct ProgressTab: View {
                         }
                     }
                     Spacer()
-                    Text(change >= 0 ? "+\(Store.fmt(change)) lb" : "\(Store.fmt(change)) lb")
+                    Text(change == 0 ? "No change" : change > 0 ? "+\(Store.fmt(change)) lb" : "\(Store.fmt(change)) lb")
                         .font(Theme.font(size: 13, weight: .bold))
                         .foregroundStyle(change > 0 ? Theme.goodText : Theme.sub)
                 }
@@ -111,7 +114,7 @@ struct ProgressTab: View {
                         .foregroundStyle(Theme.accent)
                 }
                 .chartXAxis(.hidden)
-                .chartYScale(domain: .automatic(includesZero: false))
+                .chartYScale(domain: ChartRange.around(points.map { $0.weight }))
                 .chartYAxis {
                     AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { _ in
                         AxisGridLine().foregroundStyle(Theme.faint)
@@ -121,6 +124,15 @@ struct ProgressTab: View {
                 .frame(height: 140)
                 .padding(.top, 10)
                 .accessibilityLabel("\(selected.name) top set, \(Store.fmt(points.first?.weight ?? 0)) to \(Store.fmt(points.last?.weight ?? 0)) pounds")
+                HStack {
+                    NavigationLink("Full history") { ExerciseHistoryView(exercise: selected) }
+                    Spacer()
+                    NavigationLink("All exercises") { ExerciseHistoryList() }
+                }
+                .font(Theme.font(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.accentText)
+                .buttonStyle(.plain)
+                .padding(.top, 8)
             }
             .glacierCard()
         } else {
@@ -179,50 +191,5 @@ struct ProgressTab: View {
             }
         }
         .glacierCard(padding: 0)
-    }
-}
-
-// MARK: - Move-up prompt
-
-struct StallCard: View {
-    @EnvironmentObject private var store: Store
-    let prompt: Store.StallPrompt
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "arrow.up")
-                    .font(Theme.font(size: 16, weight: .heavy))
-                    .frame(width: 36, height: 36)
-                    .background(Theme.accent, in: RoundedRectangle(cornerRadius: Theme.radius(12), style: .continuous))
-                    .foregroundStyle(Theme.accentInk)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Ready to move up on \(prompt.name.lowercased())?")
-                        .font(Theme.font(size: 16, weight: .bold))
-                        .foregroundStyle(Theme.ink)
-                    Text("You've been at \(Store.fmt(prompt.weight)) lb for \(prompt.sessions) sessions in a row. Try \(Store.fmt(prompt.next)) lb next time, even if the reps dip at first.")
-                        .font(Theme.font(size: 14))
-                        .foregroundStyle(Theme.sub)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            HStack(spacing: 8) {
-                Button("Move to \(Store.fmt(prompt.next)) lb") {
-                    withAnimation { store.acceptStall(prompt) }
-                }
-                .font(Theme.font(size: 15, weight: .bold))
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background(Theme.accent, in: RoundedRectangle(cornerRadius: Theme.radius(14), style: .continuous))
-                .foregroundStyle(Theme.accentInk)
-                .buttonStyle(.plain)
-                Button("Not yet") {
-                    withAnimation { store.snoozeStall(prompt) }
-                }
-                .buttonStyle(OutlineButtonStyle())
-            }
-        }
-        .padding(18)
-        .background(Theme.promptBg, in: RoundedRectangle(cornerRadius: Theme.radius(24), style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Theme.radius(24), style: .continuous).stroke(Theme.promptBorder, lineWidth: 1))
     }
 }

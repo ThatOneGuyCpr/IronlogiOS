@@ -143,7 +143,7 @@ struct RootView: View {
         case "moveup":
             tab = .progress
             let id = url.lastPathComponent
-            if let p = store.stallPrompts().first(where: { $0.id == id }) {
+            if let p = store.stallPrompts().first(where: { $0.id == id && $0.kind == .moveUp }) {
                 store.acceptStall(p)
                 notice = "Your next \(p.name.lowercased()) will load \(Store.fmt(p.next)) lb."
             }
